@@ -7657,6 +7657,53 @@ def _handle_llm_wiki_status(handler, parsed) -> bool:
     return True
 
 
+# API-equivalent per-million-token prices for Insights rows whose persisted
+# session cost is missing/zero. This backfills historical sessions where the
+# agent could record tokens but not a cost for preview/provider-specific models.
+# Sources checked 2026-06-23:
+# - OpenAI pricing docs: https://platform.openai.com/docs/pricing
+# - DeepSeek V4 Flash via OpenRouter models API (per-token -> per-million)
+_INSIGHTS_MODEL_PRICING_PER_M: dict[str, tuple[float, float]] = {
+    "gpt-5.5": (5.00, 30.00),
+    "openai/gpt-5.5": (5.00, 30.00),
+    "gpt-5.3-codex": (1.75, 14.00),
+    # Spark is exposed by Codex OAuth but not listed as a separate public SKU.
+    # Use GPT-5.3-Codex as a conservative API-equivalent estimate.
+    "gpt-5.3-codex-spark": (1.75, 14.00),
+    "openai/gpt-5.3-codex-spark": (1.75, 14.00),
+    "deepseek-v4-flash": (0.09, 0.18),
+    "deepseek/deepseek-v4-flash": (0.09, 0.18),
+}
+
+
+def _insights_model_pricing_keys(model: str) -> list[str]:
+    raw = str(model or "").strip().lower()
+    if not raw:
+        return []
+    keys = [raw]
+    if "/" in raw:
+        keys.append(raw.split("/", 1)[1])
+    elif raw.startswith("gpt-"):
+        keys.append(f"openai/{raw}")
+    elif raw.startswith("deepseek-"):
+        keys.append(f"deepseek/{raw}")
+    return list(dict.fromkeys(keys))
+
+
+def _estimate_insights_model_cost(model: str, input_tokens: int, output_tokens: int) -> float:
+    """Return an API-equivalent cost estimate for known models, else 0.0."""
+    for key in _insights_model_pricing_keys(model):
+        pricing = _INSIGHTS_MODEL_PRICING_PER_M.get(key)
+        if pricing:
+            input_per_m, output_per_m = pricing
+            return max(
+                (max(int(input_tokens or 0), 0) * input_per_m
+                 + max(int(output_tokens or 0), 0) * output_per_m) / 1_000_000,
+                0.0,
+            )
+    return 0.0
+
+
 def _handle_insights(handler, parsed) -> bool:
     """Return usage analytics from local WebUI session data."""
     import collections
@@ -7732,6 +7779,12 @@ def _handle_insights(handler, parsed) -> bool:
         input_tokens = _safe_usage_int(s.get("input_tokens"))
         output_tokens = _safe_usage_int(s.get("output_tokens"))
         cost_value = _safe_cost_float(s.get("estimated_cost"))
+        if cost_value <= 0 and (input_tokens or output_tokens):
+            cost_value = _estimate_insights_model_cost(
+                s.get("model") or "unknown",
+                input_tokens,
+                output_tokens,
+            )
         total_messages += _safe_usage_int(s.get("message_count"))
         total_input_tokens += input_tokens
         total_output_tokens += output_tokens
@@ -7789,6 +7842,12 @@ def _handle_insights(handler, parsed) -> bool:
                     _input = _safe_usage_int(row["input_tokens"])
                     _output = _safe_usage_int(row["output_tokens"])
                     _cost = _safe_cost_float(row["estimated_cost_usd"])
+                    if _cost <= 0 and (_input or _output):
+                        _cost = _estimate_insights_model_cost(
+                            row["model"] or "unknown",
+                            _input,
+                            _output,
+                        )
                     _msgs = _safe_usage_int(row["message_count"])
                     total_sessions += 1
                     total_messages += _msgs

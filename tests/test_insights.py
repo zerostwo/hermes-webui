@@ -140,6 +140,23 @@ def test_insights_model_breakdown_tracks_tokens_cost_and_shares(monkeypatch, tmp
     assert cheap["cost"] == 0.05
 
 
+def test_insights_backfills_known_model_costs_when_persisted_cost_is_missing(monkeypatch, tmp_path):
+    now = time.mktime((2026, 5, 4, 12, 0, 0, 0, 0, -1))
+    entries = [
+        {"updated_at": now, "message_count": 1, "model": "gpt-5.5", "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost": 0},
+        {"updated_at": now, "message_count": 1, "model": "deepseek-v4-flash", "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost": None},
+        {"updated_at": now, "message_count": 1, "model": "gpt-5.3-codex-spark", "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost": ""},
+    ]
+
+    data = _call_insights(monkeypatch, tmp_path, entries, days="7", now=now)
+
+    by_model = {m["model"]: m for m in data["models"]}
+    assert by_model["gpt-5.5"]["cost"] == 35.0
+    assert by_model["deepseek-v4-flash"]["cost"] == 0.27
+    assert by_model["gpt-5.3-codex-spark"]["cost"] == 15.75
+    assert data["total_cost"] == 51.02
+
+
 def test_insights_frontend_renders_daily_token_chart_and_model_usage_table():
     assert "daily_tokens" in PANELS_JS
     assert "insights_daily_tokens" in PANELS_JS
@@ -152,6 +169,11 @@ def test_insights_frontend_renders_daily_token_chart_and_model_usage_table():
     assert "insights_model_team" not in PANELS_JS
     assert "m.profile || m.team" not in PANELS_JS
     assert "insights_no_usage_data" in PANELS_JS
+    assert "openai/gpt-5.5" in PANELS_JS
+    assert "deepseek/deepseek-v4-flash" in PANELS_JS
+    assert "openai/gpt-5.3-codex-spark" in PANELS_JS
+    assert "_estimateInsightsModelCost" in PANELS_JS
+    assert "modelsWithDisplayCost" in PANELS_JS
 
 
 def test_insights_frontend_has_daily_chart_styles_and_range_switching_hooks():

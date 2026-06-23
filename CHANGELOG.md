@@ -3,6 +3,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Insights now backfills cost estimates for `gpt-5.5`, `deepseek-v4-flash`, and `gpt-5.3-codex-spark` when historical session rows have token counts but no persisted cost. The Model health comparison table includes those models, and the Models table falls back to the same known pricing instead of showing `N/A` for zero-cost rows.
+
 ## [v0.51.603] — 2026-06-23 — Release VJ (cache the app-shell template)
 
 ### Changed

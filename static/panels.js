@@ -3638,12 +3638,42 @@ async function copyLogsAll() {
 
 // ── Insights panel ──
 const STATIC_MODEL_HEALTH_ROWS = [
-  {id:'openai/gpt-5.4-mini', provider:'OpenAI', inputCostPerM:0.25, outputCostPerM:2.00, replacement:'Default economical general-purpose model'},
-  {id:'openai/gpt-5.4', provider:'OpenAI', inputCostPerM:2.00, outputCostPerM:10.00, replacement:'Use for complex synthesis; fall back to Mini for routine turns'},
+  {id:'openai/gpt-5.5', provider:'OpenAI', inputCostPerM:5.00, outputCostPerM:30.00, replacement:'Frontier complex coding/research model; use GPT-5.4 Mini or DeepSeek Flash for routine low-risk turns'},
+  {id:'openai/gpt-5.4-mini', provider:'OpenAI', inputCostPerM:0.75, outputCostPerM:4.50, replacement:'Economical general-purpose model for routine turns'},
+  {id:'openai/gpt-5.4', provider:'OpenAI', inputCostPerM:2.50, outputCostPerM:15.00, replacement:'Use for complex synthesis; fall back to Mini for routine turns'},
+  {id:'openai/gpt-5.3-codex-spark', provider:'OpenAI Codex', inputCostPerM:1.75, outputCostPerM:14.00, replacement:'Ultra-fast Codex OAuth preview; estimated using public GPT-5.3-Codex pricing until Spark has a separate public SKU'},
+  {id:'deepseek/deepseek-v4-flash', provider:'DeepSeek', inputCostPerM:0.09, outputCostPerM:0.18, replacement:'Very low-cost replacement for lightweight coding/chat turns'},
   {id:'anthropic/claude-sonnet-4.5', provider:'Anthropic', inputCostPerM:3.00, outputCostPerM:15.00, replacement:'Strong coding and analysis option; use Mini for low-risk chat'},
   {id:'google/gemini-2.5-pro', provider:'Google', inputCostPerM:1.25, outputCostPerM:10.00, replacement:'Long-context research option; use Flash for speed-sensitive work'},
   {id:'google/gemini-2.5-flash', provider:'Google', inputCostPerM:0.30, outputCostPerM:2.50, replacement:'Low-latency replacement for lighter multimodal or research turns'},
 ];
+
+function _normalizeInsightsModelId(model) {
+  return String(model || '').trim().toLowerCase();
+}
+
+function _pricingBareModelId(model) {
+  const normalized = _normalizeInsightsModelId(model);
+  return normalized.includes('/') ? normalized.split('/').pop() : normalized;
+}
+
+function _findStaticModelPricing(model) {
+  const normalized = _normalizeInsightsModelId(model);
+  const bare = _pricingBareModelId(normalized);
+  return STATIC_MODEL_HEALTH_ROWS.find(row => {
+    const rowId = _normalizeInsightsModelId(row.id);
+    return rowId === normalized || _pricingBareModelId(rowId) === bare;
+  }) || null;
+}
+
+function _estimateInsightsModelCost(model, inputTokens, outputTokens) {
+  const pricing = _findStaticModelPricing(model);
+  if (!pricing) return 0;
+  const input = Math.max(Number(inputTokens || 0), 0);
+  const output = Math.max(Number(outputTokens || 0), 0);
+  return (input * Number(pricing.inputCostPerM || 0) + output * Number(pricing.outputCostPerM || 0)) / 1000000;
+}
+
 
 function _renderModelHealthCost(row) {
   const input = Number(row.inputCostPerM || 0);
@@ -3946,12 +3976,22 @@ function _renderInsights(d, box, wikiStatus, skillUsage) {
     return value >= 1e6 ? (value/1e6).toFixed(1) + 'M' : value >= 1e3 ? (value/1e3).toFixed(1) + 'K' : fmtNum(value);
   };
 
+  const modelsWithDisplayCost = Array.isArray(d.models) ? d.models.map(m => {
+    const apiCost = Number(m && m.cost || 0);
+    const estimatedCost = apiCost > 0 ? apiCost : _estimateInsightsModelCost(m && m.model, m && m.input_tokens, m && m.output_tokens);
+    return Object.assign({}, m, {_displayCost: estimatedCost});
+  }) : [];
+  const reportedTotalCost = Number(d.total_cost || 0);
+  const displayTotalCost = reportedTotalCost > 0
+    ? reportedTotalCost
+    : modelsWithDisplayCost.reduce((sum, m) => sum + Number(m._displayCost || 0), 0);
+
   // Overview cards
   const overviewCards = [
     { label: t('insights_sessions'), value: fmtNum(d.total_sessions), icon: li('message-square', 18) },
     { label: t('insights_messages'), value: fmtNum(d.total_messages), icon: li('hash', 18) },
     { label: t('insights_tokens'), value: fmtTokens(d.total_tokens), icon: li('cpu', 18) },
-    { label: t('insights_cost'), value: fmtCost(d.total_cost), icon: li('dollar-sign', 18) },
+    { label: t('insights_cost'), value: fmtCost(displayTotalCost), icon: li('dollar-sign', 18) },
   ];
 
   // Daily token trend — bucket long ranges to avoid horizontal overflow
@@ -3980,12 +4020,13 @@ function _renderInsights(d, box, wikiStatus, skillUsage) {
 
   // Models table
   let modelsHtml = '';
-  if (d.models && d.models.length) {
+  if (modelsWithDisplayCost.length) {
     modelsHtml = `<div class="insights-card"><div class="insights-card-title">${esc(t('insights_models'))}</div><div class="insights-table insights-model-table"><div class="insights-table-head"><span>${esc(t('insights_model_name'))}</span><span>${esc(t('insights_model_sessions'))}</span><span>${esc(t('insights_model_tokens'))}</span><span>${esc(t('insights_model_cost'))}</span><span>${esc(t('insights_model_share'))}</span></div>` +
-      d.models.map(m => {
-        const share = Number(m.cost_share || m.token_share || m.session_share || 0);
+      modelsWithDisplayCost.map(m => {
+        const estimatedShare = displayTotalCost > 0 && Number(m._displayCost || 0) > 0 ? Math.round(Number(m._displayCost || 0) / displayTotalCost * 100) : 0;
+        const share = Number(m.cost_share || estimatedShare || m.token_share || m.session_share || 0);
         const title = `${m.model} · ${fmtTokens(m.input_tokens)} ${t('insights_input_tokens')} · ${fmtTokens(m.output_tokens)} ${t('insights_output_tokens')}`;
-        return `<div class="insights-table-row"><span class="insights-model-name" title="${esc(m.model)}">${esc(m.model)}</span><span>${fmtNum(m.sessions)}</span><span class="insights-model-tokens" title="${esc(title)}">${fmtTokens(m.total_tokens || 0)}</span><span class="insights-model-cost">${fmtCost(m.cost)}</span><span>${share}%</span></div>`;
+        return `<div class="insights-table-row"><span class="insights-model-name" title="${esc(m.model)}">${esc(m.model)}</span><span>${fmtNum(m.sessions)}</span><span class="insights-model-tokens" title="${esc(title)}">${fmtTokens(m.total_tokens || 0)}</span><span class="insights-model-cost">${fmtCost(m._displayCost)}</span><span>${share}%</span></div>`;
       }).join('') +
       `</div></div>`;
   } else {
