@@ -157,6 +157,23 @@ def test_insights_backfills_known_model_costs_when_persisted_cost_is_missing(mon
     assert data["total_cost"] == 51.02
 
 
+def test_insights_pricing_backfill_handles_provider_prefixed_and_routed_model_ids(monkeypatch, tmp_path):
+    now = time.mktime((2026, 5, 4, 12, 0, 0, 0, 0, -1))
+    entries = [
+        {"updated_at": now, "message_count": 1, "model": "openai/gpt-5.5", "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost": 0},
+        {"updated_at": now, "message_count": 1, "model": "@nous:openai/gpt-5.5", "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost": 0},
+        {"updated_at": now, "message_count": 1, "model": "deepseek/deepseek-v4-flash", "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost": 0},
+    ]
+
+    data = _call_insights(monkeypatch, tmp_path, entries, days="7", now=now)
+
+    by_model = {m["model"]: m for m in data["models"]}
+    assert by_model["openai/gpt-5.5"]["cost"] == 35.0
+    assert by_model["@nous:openai/gpt-5.5"]["cost"] == 35.0
+    assert by_model["deepseek/deepseek-v4-flash"]["cost"] == 0.27
+    assert data["total_cost"] == 70.27
+
+
 def test_insights_frontend_renders_daily_token_chart_and_model_usage_table():
     assert "daily_tokens" in PANELS_JS
     assert "insights_daily_tokens" in PANELS_JS
@@ -174,6 +191,9 @@ def test_insights_frontend_renders_daily_token_chart_and_model_usage_table():
     assert "openai/gpt-5.3-codex-spark" in PANELS_JS
     assert "_estimateInsightsModelCost" in PANELS_JS
     assert "modelsWithDisplayCost" in PANELS_JS
+    assert "displayModelCostTotal" in PANELS_JS
+    assert "modelsWithDisplayCost.length ? displayModelCostTotal : reportedTotalCost" in PANELS_JS
+    assert "estimatedShare || m.cost_share" in PANELS_JS
 
 
 def test_insights_frontend_has_daily_chart_styles_and_range_switching_hooks():
@@ -412,6 +432,26 @@ def test_insights_includes_cli_and_gateway_sessions(monkeypatch, tmp_path):
     assert data["total_sessions"] == 3
     # input tokens summed across all three: 100 + 200 + 60 = 360
     assert data["total_input_tokens"] == 360
+
+
+def test_insights_backfills_state_db_session_costs_when_missing(monkeypatch, tmp_path):
+    """CLI/gateway state.db rows with tokens but no persisted cost should still be priced."""
+    now = time.mktime((2026, 5, 30, 12, 0, 0, 0, 0, -1))
+    state_rows = [
+        {"id": "cli1", "source": "cli", "model": "deepseek/deepseek-v4-flash", "message_count": 1,
+         "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost_usd": 0,
+         "started_at": now, "ended_at": now},
+        {"id": "tg1", "source": "telegram", "model": "openai/gpt-5.5", "message_count": 1,
+         "input_tokens": 1_000_000, "output_tokens": 1_000_000, "estimated_cost_usd": None,
+         "started_at": now, "ended_at": now},
+    ]
+
+    data = _call_insights_with_state_db(monkeypatch, tmp_path, [], state_rows, days="7", now=now)
+
+    by_model = {m["model"]: m for m in data["models"]}
+    assert by_model["deepseek/deepseek-v4-flash"]["cost"] == 0.27
+    assert by_model["openai/gpt-5.5"]["cost"] == 35.0
+    assert data["total_cost"] == 35.27
 
 
 def test_insights_does_not_double_count_webui_state_db_rows(monkeypatch, tmp_path):

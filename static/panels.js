@@ -3982,9 +3982,8 @@ function _renderInsights(d, box, wikiStatus, skillUsage) {
     return Object.assign({}, m, {_displayCost: estimatedCost});
   }) : [];
   const reportedTotalCost = Number(d.total_cost || 0);
-  const displayTotalCost = reportedTotalCost > 0
-    ? reportedTotalCost
-    : modelsWithDisplayCost.reduce((sum, m) => sum + Number(m._displayCost || 0), 0);
+  const displayModelCostTotal = modelsWithDisplayCost.reduce((sum, m) => sum + Number(m._displayCost || 0), 0);
+  const displayTotalCost = modelsWithDisplayCost.length ? displayModelCostTotal : reportedTotalCost;
 
   // Overview cards
   const overviewCards = [
@@ -4024,7 +4023,7 @@ function _renderInsights(d, box, wikiStatus, skillUsage) {
     modelsHtml = `<div class="insights-card"><div class="insights-card-title">${esc(t('insights_models'))}</div><div class="insights-table insights-model-table"><div class="insights-table-head"><span>${esc(t('insights_model_name'))}</span><span>${esc(t('insights_model_sessions'))}</span><span>${esc(t('insights_model_tokens'))}</span><span>${esc(t('insights_model_cost'))}</span><span>${esc(t('insights_model_share'))}</span></div>` +
       modelsWithDisplayCost.map(m => {
         const estimatedShare = displayTotalCost > 0 && Number(m._displayCost || 0) > 0 ? Math.round(Number(m._displayCost || 0) / displayTotalCost * 100) : 0;
-        const share = Number(m.cost_share || estimatedShare || m.token_share || m.session_share || 0);
+        const share = Number(estimatedShare || m.cost_share || m.token_share || m.session_share || 0);
         const title = `${m.model} · ${fmtTokens(m.input_tokens)} ${t('insights_input_tokens')} · ${fmtTokens(m.output_tokens)} ${t('insights_output_tokens')}`;
         return `<div class="insights-table-row"><span class="insights-model-name" title="${esc(m.model)}">${esc(m.model)}</span><span>${fmtNum(m.sessions)}</span><span class="insights-model-tokens" title="${esc(title)}">${fmtTokens(m.total_tokens || 0)}</span><span class="insights-model-cost">${fmtCost(m._displayCost)}</span><span>${share}%</span></div>`;
       }).join('') +
