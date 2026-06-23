@@ -1,0 +1,36 @@
+# /srv/hermes-webui/compose.yaml
+# Minimal deployment file for Songqi Duan's Docker Hub image.
+#
+# Required one-time setup next to this file:
+#   printf 'HERMES_WEBUI_PASSWORD=change-me\n' > .env
+#   docker compose pull
+#   docker compose up -d
+#
+# Upgrade later:
+#   docker compose pull && docker compose up -d
+
+services:
+  hermes-webui:
+    image: duansq/hermes-webui:latest
+    container_name: hermes-webui
+    ports:
+      - "0.0.0.0:${HERMES_WEBUI_HOST_PORT:-18787}:8787"
+    volumes:
+      - ${HERMES_HOME:-/home/duansq/.hermes}:/home/hermeswebui/.hermes
+      - ${HERMES_WORKSPACE:-/home/duansq/workspace}:/workspace
+      - /home/duansq:/home/duansq
+    environment:
+      - WANTED_UID=${UID:-1000}
+      - WANTED_GID=${GID:-1000}
+      - HERMES_WEBUI_HOST=0.0.0.0
+      - HERMES_WEBUI_PORT=8787
+      - HERMES_WEBUI_STATE_DIR=/home/hermeswebui/.hermes/webui
+      - HERMES_WEBUI_DEFAULT_WORKSPACE=/workspace
+      - HERMES_WEBUI_PASSWORD=${HERMES_WEBUI_PASSWORD:?Set HERMES_WEBUI_PASSWORD in /srv/hermes-webui/.env}
+      - HERMES_SKIP_CHMOD=${HERMES_SKIP_CHMOD:-1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # Optional NVIDIA passthrough for tools that can use the host GPU.
+    # Uncomment only after the host NVIDIA Container Toolkit is working.
+    # gpus: all
+    restart: unless-stopped
