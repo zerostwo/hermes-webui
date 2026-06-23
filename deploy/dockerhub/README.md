@@ -1,6 +1,10 @@
-# duansq Docker deployment
+# Docker Hub deployment
 
-This directory contains the minimal deployment file for the personal image published to Docker Hub as `duansq/hermes-webui`.
+This directory contains deployment assets for the maintained Docker Hub image:
+
+```text
+duansq/hermes-webui
+```
 
 ## GitHub → Docker Hub publishing
 
@@ -13,11 +17,18 @@ Required repository secrets on `zerostwo/hermes-webui`:
 
 The workflow publishes on:
 
-- pushes to `duansq/main`
+- pushes to `main`
 - `v*` tags
 - manual `workflow_dispatch`
 
-Tags include `latest` for the default branch, a branch tag, a short SHA tag, and semver tags for `v*` releases.
+Tags include:
+
+- `latest` — current default-branch image
+- `stable` — same default-branch image, intended for production compose files
+- `sha-<short-sha>` — immutable commit image
+- `X.Y.Z` and `X.Y` — release images for `v*` git tags
+
+The workflow also publishes `deploy/dockerhub/DOCKERHUB_README.md` to the Docker Hub repository overview when Docker Hub credentials are configured.
 
 ## `/srv/hermes-webui` deployment
 
@@ -38,4 +49,4 @@ docker compose pull && docker compose up -d
 curl -fsS http://127.0.0.1:${HERMES_WEBUI_HOST_PORT:-18787}/health
 ```
 
-Keep secrets in `/srv/hermes-webui/.env`; do not commit that file.
+Keep secrets in `/srv/hermes-webui/.env`; do not commit that file. For general user-facing instructions, use `DOCKERHUB_README.md`.

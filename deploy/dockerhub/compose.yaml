@@ -1,5 +1,5 @@
 # /srv/hermes-webui/compose.yaml
-# Minimal deployment file for Songqi Duan's Docker Hub image.
+# Minimal deployment file for the maintained Docker Hub image.
 #
 # Required one-time setup next to this file:
 #   printf 'HERMES_WEBUI_PASSWORD=change-me\n' > .env
@@ -11,7 +11,7 @@
 
 services:
   hermes-webui:
-    image: duansq/hermes-webui:latest
+    image: duansq/hermes-webui:stable
     container_name: hermes-webui
     ports:
       - "0.0.0.0:${HERMES_WEBUI_HOST_PORT:-18787}:8787"

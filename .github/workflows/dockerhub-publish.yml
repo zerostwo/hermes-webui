@@ -3,7 +3,7 @@ name: Publish Docker Hub image
 on:
   workflow_dispatch:
   push:
-    branches: [duansq/main]
+    branches: [main]
     tags:
       - 'v*'
 
@@ -77,9 +77,10 @@ jobs:
           images: duansq/hermes-webui
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=ref,event=branch
+            type=raw,value=stable,enable={{is_default_branch}}
             type=sha,prefix=sha-
             type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
@@ -92,3 +93,12 @@ jobs:
           build-args: HERMES_VERSION=${{ steps.version.outputs.value }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Update Docker Hub overview
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: duansq/hermes-webui
+          short-description: Browser interface for Hermes Agent, published from a maintained fork.
+          readme-filepath: ./deploy/dockerhub/DOCKERHUB_README.md
