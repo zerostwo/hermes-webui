@@ -22,6 +22,7 @@ RUN apt-get update -y --fix-missing --no-install-recommends \
     locales \
     ca-certificates \
     curl \
+    ffmpeg \
     rsync \
     openssh-client \
     git \
